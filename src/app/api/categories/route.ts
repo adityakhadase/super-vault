@@ -1,8 +1,14 @@
 import { NextResponse } from 'next/server';
+import { auth } from '@clerk/nextjs/server';
 import { prisma } from '@/lib/prisma';
 
 export async function POST(request: Request) {
   try {
+    const { userId } = await auth();
+    if (!userId) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
     const { name } = await request.json();
 
     if (!name || typeof name !== 'string') {
@@ -12,9 +18,10 @@ export async function POST(request: Request) {
     const slug = name.toLowerCase().trim().replace(/[\s\W-]+/g, '-');
 
     const category = await prisma.category.upsert({
-      where: { name: name.trim() },
+      where: { userId_name: { userId, name: name.trim() } },
       update: {},
       create: {
+        userId,
         name: name.trim(),
         slug
       }

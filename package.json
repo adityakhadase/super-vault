@@ -4,12 +4,13 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint",
     "postinstall": "prisma generate"
   },
   "dependencies": {
+    "@clerk/nextjs": "^7.12.4",
     "@prisma/client": "^5.22.0",
     "@supabase/supabase-js": "^2.117.2",
     "cheerio": "^1.2.0",

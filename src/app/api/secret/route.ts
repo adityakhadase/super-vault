@@ -1,23 +1,30 @@
 import { NextResponse } from 'next/server';
+import { auth } from '@clerk/nextjs/server';
 import { prisma } from '@/lib/prisma';
 
 export async function POST(request: Request) {
   try {
+    const { userId } = await auth();
+    if (!userId) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
     const { code } = await request.json();
-    
-    let config = await prisma.vaultConfig.findUnique({ where: { id: 'global' } });
-    if (code !== config?.secretFolderCode) {
+
+    const config = await prisma.vaultConfig.findFirst({ where: { userId } });
+    if (code !== (config?.secretFolderCode ?? '192006')) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     let secretCategory = await prisma.category.findFirst({
-      where: { isSecret: true },
-      include: { items: { orderBy: { createdAt: 'desc' } } }
+      where: { userId, isSecret: true },
+      include: { items: { where: { userId }, orderBy: { createdAt: 'desc' } } }
     });
 
     if (!secretCategory) {
       secretCategory = await prisma.category.create({
         data: {
+          userId,
           name: 'Secret Vault',
           slug: 'secret-vault',
           isSecret: true

@@ -9,15 +9,21 @@ datasource db {
 
 model Category {
   id         String  @id @default(uuid())
-  name       String  @unique
-  slug       String  @unique
+  userId     String?
+  name       String
+  slug       String
   isSecret   Boolean @default(false)
   orderIndex Int     @default(0)
   items      Item[]
+
+  @@unique([userId, name])
+  @@unique([userId, slug])
+  @@index([userId])
 }
 
 model Item {
   id           String   @id @default(uuid())
+  userId       String?
   url          String
   title        String
   thumbnailUrl String?
@@ -25,48 +31,67 @@ model Item {
   isLocal      Boolean  @default(false)
   fileSize     Int?
   fileType     String?
+  tagLabel     String?
+  tagColor     String?
   categoryId   String
   category     Category @relation(fields: [categoryId], references: [id])
   createdAt    DateTime @default(now())
+
+  @@index([userId])
 }
 
 model SecretNote {
   id        String   @id @default(uuid())
+  userId    String?
   title     String   @default("Untitled Note")
   content   String   @default("")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([userId])
 }
 
 model Credential {
   id        String   @id @default(uuid())
+  userId    String?
   website   String
   username  String
   password  String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([userId])
 }
 
 model Contact {
   id        String   @id @default(uuid())
+  userId    String?
   name      String
   phone     String?
   email     String?
   location  String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([userId])
 }
 
 model SecretMedia {
   id        String   @id @default(uuid())
+  userId    String?
   type      String   // 'image' or 'video'
   fileUrl   String
   caption   String   @default("")
   createdAt DateTime @default(now())
+
+  @@index([userId])
 }
 
 model VaultConfig {
-  id                 String @id @default("global")
-  secretFolderCode   String @default("192006")
-  secretNotepadCode  String @default("345")
+  id                 String  @id @default(uuid())
+  userId             String? @unique
+  secretFolderCode   String  @default("192006")
+  secretNotepadCode  String  @default("345")
+
+  @@index([userId])
 }

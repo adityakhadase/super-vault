@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { Check, FolderInput, Plus, Link2, Folder, ExternalLink, Image as ImageIcon, Search, Trash2, MoreHorizontal, FolderOutput, Play, Globe, Bookmark, Camera, FolderPlus, Pencil, ListVideo, Lock, Upload, X, Settings, Maximize, FileUp, FolderUp, FileText, Code, Archive, File, Download, Key, User, Eye, EyeOff, Phone, MapPin, Mail, Hash, ChevronRight, Copy } from 'lucide-react';
+import { UserButton } from '@clerk/nextjs';
+import { Check, FolderInput, Plus, Link2, Folder, ExternalLink, Image as ImageIcon, Search, Trash2, MoreHorizontal, FolderOutput, Play, Globe, Bookmark, Camera, FolderPlus, Pencil, ListVideo, Lock, Upload, X, Settings, Maximize, FileUp, FolderUp, FileText, Code, Archive, File, Download, Key, User, Eye, EyeOff, Phone, MapPin, Mail, Hash, ChevronRight, Copy, RefreshCw } from 'lucide-react';
 
 type Item = {
   id: string;
@@ -13,6 +14,61 @@ type Item = {
   isLocal: boolean;
   fileSize: number | null;
   fileType: string | null;
+  tagLabel?: string | null;
+  tagColor?: string | null;
+};
+
+const TAG_COLOR_STYLES: Record<string, { label: string; bg: string; text: string; border: string; dot: string; glow: string; ribbonBg: string; glowFilter: string }> = {
+  emerald: {
+    label: 'Emerald',
+    bg: 'bg-emerald-50',
+    text: 'text-emerald-700',
+    border: 'border-emerald-300',
+    dot: 'bg-emerald-500',
+    glow: 'shadow-[0_0_12px_rgba(16,185,129,0.55)] ring-1 ring-emerald-400/50',
+    ribbonBg: 'bg-emerald-500 text-white',
+    glowFilter: 'drop-shadow(0 2px 8px rgba(16,185,129,0.75)) drop-shadow(0 0 4px rgba(52,211,153,0.85))',
+  },
+  amber: {
+    label: 'Amber',
+    bg: 'bg-amber-50',
+    text: 'text-amber-700',
+    border: 'border-amber-300',
+    dot: 'bg-amber-500',
+    glow: 'shadow-[0_0_12px_rgba(245,158,11,0.55)] ring-1 ring-amber-400/50',
+    ribbonBg: 'bg-amber-500 text-white',
+    glowFilter: 'drop-shadow(0 2px 8px rgba(245,158,11,0.75)) drop-shadow(0 0 4px rgba(251,191,36,0.85))',
+  },
+  sky: {
+    label: 'Sky',
+    bg: 'bg-sky-50',
+    text: 'text-sky-700',
+    border: 'border-sky-300',
+    dot: 'bg-sky-500',
+    glow: 'shadow-[0_0_12px_rgba(14,165,233,0.55)] ring-1 ring-sky-400/50',
+    ribbonBg: 'bg-sky-500 text-white',
+    glowFilter: 'drop-shadow(0 2px 8px rgba(14,165,233,0.75)) drop-shadow(0 0 4px rgba(56,189,248,0.85))',
+  },
+  rose: {
+    label: 'Rose',
+    bg: 'bg-rose-50',
+    text: 'text-rose-700',
+    border: 'border-rose-300',
+    dot: 'bg-rose-500',
+    glow: 'shadow-[0_0_12px_rgba(244,63,94,0.55)] ring-1 ring-rose-400/50',
+    ribbonBg: 'bg-rose-500 text-white',
+    glowFilter: 'drop-shadow(0 2px 8px rgba(244,63,94,0.75)) drop-shadow(0 0 4px rgba(251,113,133,0.85))',
+  },
+  violet: {
+    label: 'Violet',
+    bg: 'bg-violet-50',
+    text: 'text-violet-700',
+    border: 'border-violet-300',
+    dot: 'bg-violet-500',
+    glow: 'shadow-[0_0_12px_rgba(139,92,246,0.55)] ring-1 ring-violet-400/50',
+    ribbonBg: 'bg-violet-500 text-white',
+    glowFilter: 'drop-shadow(0 2px 8px rgba(139,92,246,0.75)) drop-shadow(0 0 4px rgba(167,139,250,0.85))',
+  },
 };
 
 type SecretMedia = {
@@ -122,9 +178,12 @@ export default function VaultDashboard({
 
   // Secret Media State
   const [secretMedia, setSecretMedia] = useState<SecretMedia[]>(initialSecretMedia);
+  const [activeJobsCount, setActiveJobsCount] = useState(0);
+  const [processingError, setProcessingError] = useState<string | null>(null);
   const [isUploadingMedia, setIsUploadingMedia] = useState(false);
   const [uploadQueueStatus, setUploadQueueStatus] = useState<string | null>(null);
   const [previewMedia, setPreviewMedia] = useState<SecretMedia | null>(null);
+  const [previewReelCover, setPreviewReelCover] = useState<Item | null>(null);
 
   const [isUploadingPublic, setIsUploadingPublic] = useState(false);
 
@@ -310,7 +369,9 @@ export default function VaultDashboard({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (previewMedia) {
+        if (previewReelCover) {
+          setPreviewReelCover(null);
+        } else if (previewMedia) {
           setPreviewMedia(null);
         } else if (activePlaylist) {
           setActivePlaylist(null);
@@ -327,12 +388,21 @@ export default function VaultDashboard({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [previewMedia, activePlaylist, expandedFolderModal, isSecureMediaExpanded, notepadActive]);
+  }, [previewReelCover, previewMedia, activePlaylist, expandedFolderModal, isSecureMediaExpanded, notepadActive]);
 
-  const processFiles = async (files: File[], targetCategoryId?: string) => {
+  const showProcessingError = (msg: string) => {
+    setProcessingError(msg);
+    setTimeout(() => {
+      setProcessingError(prev => (prev === msg ? null : prev));
+    }, 4500);
+  };
+
+  const processFiles = (files: File[], targetCategoryId?: string) => {
     if (files.length === 0) return;
-    setIsUploadingPublic(true);
-    for (const file of files) {
+    setProcessingError(null);
+    setActiveJobsCount(prev => prev + files.length);
+
+    files.forEach(async (file) => {
       const formData = new FormData();
       formData.append('file', file);
       if (targetCategoryId) formData.append('categoryId', targetCategoryId);
@@ -353,23 +423,31 @@ export default function VaultDashboard({
             }
             return next;
           });
+        } else {
+          showProcessingError(`Failed to upload ${file.name}`);
         }
       } catch (error) {
         console.error(error);
+        showProcessingError(`Failed to upload ${file.name}`);
+      } finally {
+        setActiveJobsCount(prev => Math.max(0, prev - 1));
       }
-    }
-    setIsUploadingPublic(false);
+    });
   };
 
   const processUrl = async (targetUrl: string) => {
-    if (!targetUrl) return;
-    
-    let finalUrl = targetUrl.trim();
+    const trimmed = targetUrl.trim();
+    if (!trimmed) return;
+
+    let finalUrl = trimmed;
     if (!finalUrl.startsWith('http://') && !finalUrl.startsWith('https://')) {
       finalUrl = 'https://' + finalUrl;
     }
 
-    setLoading(true);
+    setProcessingError(null);
+    setUrl('');
+    setActiveJobsCount(prev => prev + 1);
+
     try {
       const res = await fetch('/api/items', {
         method: 'POST',
@@ -384,18 +462,24 @@ export default function VaultDashboard({
           if (catIndex >= 0) {
             next[catIndex] = { ...next[catIndex], items: [item, ...next[catIndex].items] };
           } else {
-            // New category created by backend, requires a reload to fetch its name cleanly 
-            // (or we can just reload for simplicity since it's rare)
-            window.location.reload();
+            next.push({
+              id: item.categoryId,
+              name: item.category?.name || 'Saved Links',
+              isSecret: item.category?.isSecret || false,
+              items: [item]
+            });
           }
           return next;
         });
-        setUrl('');
+      } else {
+        showProcessingError('Failed to save link. Please check the URL.');
       }
     } catch (error) {
       console.error(error);
+      showProcessingError('Network error while saving link.');
+    } finally {
+      setActiveJobsCount(prev => Math.max(0, prev - 1));
     }
-    setLoading(false);
   };
 
   useEffect(() => {
@@ -770,6 +854,189 @@ export default function VaultDashboard({
     }
   };
 
+  const getDisplayThumbnailUrl = (rawUrl?: string | null) => {
+    if (!rawUrl) return null;
+    if (rawUrl.includes('cdninstagram.com') || rawUrl.includes('fbcdn.net')) {
+      return `/api/image-proxy?url=${encodeURIComponent(rawUrl)}`;
+    }
+    return rawUrl;
+  };
+
+  const [editingItemModal, setEditingItemModal] = useState<{
+    id: string;
+    platform: string;
+    title: string;
+    tagLabel: string;
+    tagColor: string;
+    thumbnailUrl: string;
+  } | null>(null);
+  const [isSavingItemEdit, setIsSavingItemEdit] = useState(false);
+  const [isUploadingCover, setIsUploadingCover] = useState(false);
+  const [isRefreshingMeta, setIsRefreshingMeta] = useState(false);
+
+  const openEditItemModal = (item: Item) => {
+    setEditingItemModal({
+      id: item.id,
+      platform: item.platform,
+      title: item.title,
+      tagLabel: item.tagLabel || '',
+      tagColor: item.tagColor || '',
+      thumbnailUrl: item.thumbnailUrl || '',
+    });
+  };
+
+  const handleRefreshItemMetadata = async () => {
+    if (!editingItemModal) return;
+    setIsRefreshingMeta(true);
+    try {
+      const res = await fetch(`/api/items/${editingItemModal.id}/refresh`, {
+        method: 'POST',
+      });
+      if (res.ok) {
+        const updated: Item = await res.json();
+        setEditingItemModal(prev =>
+          prev
+            ? {
+                ...prev,
+                title: updated.title,
+                thumbnailUrl: updated.thumbnailUrl || '',
+              }
+            : null
+        );
+        applyItemUpdateLocally(editingItemModal.id, {
+          title: updated.title,
+          thumbnailUrl: updated.thumbnailUrl ?? null,
+        });
+      }
+    } catch (err) {
+      console.error('Failed to refresh metadata:', err);
+    } finally {
+      setIsRefreshingMeta(false);
+    }
+  };
+
+  const handleUploadCustomCover = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingCover(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('coverOnly', 'true');
+      const res = await fetch('/api/upload', { method: 'POST', body: formData });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.url) {
+          setEditingItemModal(prev => (prev ? { ...prev, thumbnailUrl: data.url } : null));
+        }
+      }
+    } catch (err) {
+      console.error('Cover upload error:', err);
+    } finally {
+      setIsUploadingCover(false);
+      e.target.value = '';
+    }
+  };
+
+  const applyItemUpdateLocally = (id: string, updatedFields: Partial<Item>) => {
+    setCategories(prev =>
+      prev.map(cat => ({
+        ...cat,
+        items: cat.items.map(it => (it.id === id ? { ...it, ...updatedFields } : it)),
+      }))
+    );
+    setExpandedFolderModal(prev =>
+      prev
+        ? {
+            ...prev,
+            items: prev.items.map(it => (it.id === id ? { ...it, ...updatedFields } : it)),
+          }
+        : null
+    );
+  };
+
+  const handleSaveItemEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingItemModal) return;
+    const trimmedTitle = editingItemModal.title.trim();
+    if (!trimmedTitle) return;
+
+    const trimmedTag = editingItemModal.tagLabel.trim();
+    const chosenColor = editingItemModal.tagColor.trim();
+    const finalTagLabel = trimmedTag ? trimmedTag : null;
+    const finalTagColor = chosenColor || (trimmedTag ? 'emerald' : null);
+    const finalThumb = editingItemModal.thumbnailUrl.trim() || null;
+
+    setIsSavingItemEdit(true);
+    applyItemUpdateLocally(editingItemModal.id, {
+      title: trimmedTitle,
+      tagLabel: finalTagLabel,
+      tagColor: finalTagColor,
+      thumbnailUrl: finalThumb,
+    });
+
+    const payloadId = editingItemModal.id;
+    setEditingItemModal(null);
+
+    try {
+      const res = await fetch(`/api/items/${payloadId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: trimmedTitle,
+          tagLabel: finalTagLabel,
+          tagColor: finalTagColor,
+          thumbnailUrl: finalThumb,
+        }),
+      });
+      if (res.ok) {
+        const updated: Item = await res.json();
+        applyItemUpdateLocally(payloadId, {
+          title: updated.title,
+          tagLabel: updated.tagLabel ?? null,
+          tagColor: updated.tagColor ?? null,
+          thumbnailUrl: updated.thumbnailUrl ?? null,
+        });
+      }
+    } catch (err) {
+      console.error('Failed to update item:', err);
+    } finally {
+      setIsSavingItemEdit(false);
+    }
+  };
+
+  const renderItemTagBadge = (item: Item) => {
+    if (!item.tagLabel && !item.tagColor) return null;
+    const preset = item.tagColor ? TAG_COLOR_STYLES[item.tagColor] : undefined;
+    const labelText = item.tagLabel || preset?.label || 'TAGGED';
+    const wrapperFilter = preset
+      ? preset.glowFilter
+      : item.tagColor
+      ? `drop-shadow(0 2px 8px ${item.tagColor}bb) drop-shadow(0 0 4px ${item.tagColor}cc)`
+      : 'drop-shadow(0 2px 6px rgba(0,0,0,0.25))';
+
+    return (
+      <div
+        className="absolute -top-1.5 -right-1 z-20 animate-tag-sway hover:scale-105 transition-transform duration-200 select-none pointer-events-auto"
+        style={{ filter: wrapperFilter }}
+        title={labelText}
+      >
+        <span
+          className={`inline-flex items-center gap-1 pl-2.5 pr-2 py-1 rounded-r-sm uppercase text-[9px] font-bold tracking-wider leading-none ${
+            preset ? preset.ribbonBg : 'bg-zinc-800 text-white'
+          }`}
+          style={{
+            clipPath: 'polygon(8px 0%, 100% 0%, 100% 100%, 8px 100%, 0% 50%)',
+            ...(!preset && item.tagColor ? { backgroundColor: item.tagColor } : {}),
+          }}
+        >
+          <span className="w-1 h-1 rounded-full bg-white/95 shrink-0" />
+          <span className="truncate max-w-[68px] sm:max-w-[84px]">{labelText}</span>
+        </span>
+      </div>
+    );
+  };
+
   const publicCategories = categories.filter(c => !c.isSecret);
   const secretCategories = categories.filter(c => c.isSecret);
 
@@ -779,18 +1046,25 @@ export default function VaultDashboard({
     const query = searchQuery.toLowerCase();
     return targetCategories.map(category => ({
       ...category,
-      items: category.items.filter(item => item.title.toLowerCase().includes(query))
+      items: category.items.filter(item =>
+        item.title.toLowerCase().includes(query) ||
+        (item.tagLabel && item.tagLabel.toLowerCase().includes(query)) ||
+        (item.tagColor && item.tagColor.toLowerCase().includes(query))
+      )
     })).filter(category => category.items.length > 0);
   }, [categories, secretMode, searchQuery, publicCategories, secretCategories]);
 
   return (
-    <div className="min-h-screen bg-[#f9f9fb] text-zinc-800 font-sans flex flex-col">
+    <div className="min-h-screen bg-[#f9f9fb] text-zinc-800 font-sans flex flex-col overflow-x-hidden">
       {/* Top Navigation Bar */}
-      <header className="border-b border-stone-200 bg-white/80 backdrop-blur-md sticky top-0 z-40 px-6 py-4 flex items-center justify-between shrink-0">
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-900">Super Vault</h1>
-        <div className="flex items-center space-x-2 text-zinc-400">
-          <Lock size={14} className="opacity-70" />
-          <span className="text-[10px] sm:text-xs font-semibold tracking-wider uppercase">Private Digital Sanctuary</span>
+      <header className="border-b border-stone-200 bg-white/80 backdrop-blur-md sticky top-0 z-40 px-4 sm:px-6 py-4 flex items-center justify-between gap-3 shrink-0">
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 truncate">Super Vault</h1>
+        <div className="flex items-center space-x-3 sm:space-x-4 shrink-0">
+          <div className="flex items-center space-x-1.5 sm:space-x-2 text-zinc-400">
+            <Lock size={14} className="opacity-70 shrink-0" />
+            <span className="text-[10px] sm:text-xs font-semibold tracking-wider uppercase">Private Digital Sanctuary</span>
+          </div>
+          <UserButton />
         </div>
       </header>
 
@@ -798,7 +1072,7 @@ export default function VaultDashboard({
       <main className="flex-1 w-full p-6 md:p-12">
         <div className="max-w-7xl mx-auto space-y-12">
         {/* Header & Ingestion/Search Bars */}
-        <div className="w-full max-w-4xl mx-auto flex flex-col space-y-6">
+        <div className="w-full max-w-4xl mx-auto flex flex-col space-y-6 relative">
           
           {/* Universal Drop & Upload Bar */}
           <div 
@@ -842,13 +1116,7 @@ export default function VaultDashboard({
                </p>
              </div>
              
-             {/* Uploading Overlay */}
-             {(isUploadingPublic || loading) && (
-               <div className="absolute inset-0 bg-white/90 backdrop-blur-sm z-20 flex flex-col items-center justify-center">
-                 <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-zinc-800 mb-3"></div>
-                 <span className="text-sm font-medium text-zinc-600">{loading ? 'Processing Link...' : 'Uploading Files...'}</span>
-               </div>
-             )}
+             {/* Non-blocking background queue: no overlay over dropzone */}
           </div>
           
           {/* Action Bar: Search & Quick Utilities */}
@@ -885,10 +1153,10 @@ export default function VaultDashboard({
                   />
                   <button
                     type="submit"
-                    disabled={loading || !url}
+                    disabled={!url.trim()}
                     className="mr-1.5 bg-zinc-800 hover:bg-zinc-700 text-white h-9 px-4 rounded-xl font-medium text-sm transition-colors disabled:opacity-50 flex items-center justify-center shrink-0 whitespace-nowrap"
                   >
-                    <span>{loading ? 'Saving...' : 'Save Link'}</span>
+                    <span>Save Link</span>
                   </button>
                 </div>
               </form>
@@ -935,6 +1203,32 @@ export default function VaultDashboard({
             )}
           </div>
           </div>
+
+          {/* Compact Centered Non-Blocking Processing Indicator */}
+          {(activeJobsCount > 0 || processingError) && (
+            <div className="absolute inset-x-0 -bottom-7 flex justify-center pointer-events-none z-20">
+              {activeJobsCount > 0 ? (
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-500 animate-pulse">
+                  <span className="w-2.5 h-2.5 rounded-full border-[1.5px] border-zinc-300 border-t-zinc-700 animate-spin shrink-0" />
+                  <span>
+                    Processing {activeJobsCount} {activeJobsCount === 1 ? 'item' : 'items'}...
+                  </span>
+                </div>
+              ) : processingError ? (
+                <div className="pointer-events-auto inline-flex items-center gap-1.5 text-[11px] font-medium text-red-500 animate-in fade-in duration-150">
+                  <span className="truncate max-w-[240px] sm:max-w-xs">{processingError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setProcessingError(null)}
+                    className="text-red-400 hover:text-red-600 shrink-0"
+                    aria-label="Dismiss error"
+                  >
+                    <X size={11} />
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          )}
         </div>
 
         {/* Loading Skeleton */}
@@ -1062,8 +1356,9 @@ export default function VaultDashboard({
                     draggable
                     onDragStart={(e) => handleDragStart(e, item.id, category.id)}
                     onDragEnd={() => { setDraggedItem(null); setDragOverCategory(null); }}
-                    className={`group relative flex flex-col rounded-2xl overflow-hidden border bg-zinc-50/50 hover:bg-zinc-50 transition-all duration-200 h-full cursor-grab active:cursor-grabbing ${draggedItem?.id === item.id ? 'opacity-50 scale-95 border-zinc-300' : 'border-stone-100'} ${index >= 4 ? 'hidden sm:flex' : 'flex'}`}
+                    className={`group relative flex flex-col rounded-2xl border bg-zinc-50/50 hover:bg-zinc-50 transition-all duration-200 h-full cursor-grab active:cursor-grabbing ${draggedItem?.id === item.id ? 'opacity-50 scale-95 border-zinc-300' : 'border-stone-100'} ${index >= 4 ? 'hidden sm:flex' : 'flex'}`}
                   >
+                    {renderItemTagBadge(item)}
                     {/* Platform Badge */}
                     <div className="absolute top-2 left-2 z-10 p-1.5 bg-white/90 backdrop-blur border border-stone-200 rounded-lg shadow-sm pointer-events-none">
                       {item.platform === 'youtube' ? <Play size={14} className="text-red-500" /> : 
@@ -1079,20 +1374,26 @@ export default function VaultDashboard({
                     {/* Delete Icon on Hover */}
                     <button 
                       onClick={() => handleDelete(item.id, category.id)}
-                      className="absolute top-2 right-2 p-1.5 bg-white/90 backdrop-blur border border-stone-200 rounded-lg text-zinc-400 hover:text-red-500 hover:border-red-200 opacity-0 group-hover:opacity-100 transition-all z-10"
+                      className={`absolute ${(item.tagLabel || item.tagColor) ? 'top-2 left-11' : 'top-2 right-2'} p-1.5 bg-white/90 backdrop-blur border border-stone-200 rounded-lg text-zinc-400 hover:text-red-500 hover:border-red-200 opacity-0 group-hover:opacity-100 transition-all z-10`}
                       title="Delete Item"
                     >
                       <Trash2 size={14} />
                     </button>
 
                     {/* Clickable Image */}
-                    <a href={item.url} onClick={item.isLocal && item.platform !== 'image' && item.platform !== 'pdf' ? (e) => handleDownload(e, item.url, item.title) : undefined} target={item.isLocal && item.platform !== 'image' && item.platform !== 'pdf' ? undefined : "_blank"} rel="noopener noreferrer" className="block relative w-full shrink-0 overflow-hidden bg-zinc-200 group/img aspect-video" download={item.isLocal ? item.title : undefined}>
+                    <a href={item.url} onClick={item.isLocal && item.platform !== 'image' && item.platform !== 'pdf' ? (e) => handleDownload(e, item.url, item.title) : undefined} target={item.isLocal && item.platform !== 'image' && item.platform !== 'pdf' ? undefined : "_blank"} rel="noopener noreferrer" className={`block relative w-full shrink-0 overflow-hidden rounded-t-2xl bg-zinc-200 group/img ${item.platform === 'instagram' ? 'aspect-[3/4]' : 'aspect-video'}`} download={item.isLocal ? item.title : undefined}>
                       {item.thumbnailUrl ? (
                         <img 
-                          src={item.thumbnailUrl} 
+                          src={getDisplayThumbnailUrl(item.thumbnailUrl) || item.thumbnailUrl} 
                           alt={item.title} 
-                          className={`w-full h-full group-hover/img:scale-105 transition-transform duration-500 ${item.thumbnailUrl.includes('s2/favicons') ? 'object-contain p-4 bg-zinc-50' : 'object-cover'}`} 
+                          referrerPolicy="no-referrer"
+                          className={`w-full h-full group-hover/img:scale-105 transition-transform duration-500 ${item.thumbnailUrl.includes('s2/favicons') ? 'object-contain p-4 bg-zinc-50' : 'object-cover object-center'}`} 
                         />
+                      ) : item.platform === 'instagram' ? (
+                        <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-fuchsia-600 via-pink-500 to-amber-500 text-white p-4">
+                          <Camera size={28} className="opacity-90 drop-shadow" />
+                          <span className="mt-1.5 text-[10px] font-bold uppercase tracking-widest opacity-90">REEL</span>
+                        </div>
                       ) : (
                         <div className="w-full h-full flex flex-col items-center justify-center bg-zinc-100 text-zinc-300">
                            {item.platform === 'pdf' ? <FileText size={32} /> : 
@@ -1104,6 +1405,21 @@ export default function VaultDashboard({
                         </div>
                       )}
                       <div className="absolute inset-0 bg-black/0 group-hover/img:bg-black/5 transition-colors"></div>
+                      {item.thumbnailUrl && !item.thumbnailUrl.includes('s2/favicons') && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setPreviewReelCover(item);
+                          }}
+                          className="absolute bottom-2 right-2 z-10 p-1.5 bg-black/55 hover:bg-black/80 text-white rounded-lg backdrop-blur-sm opacity-100 sm:opacity-0 group-hover/img:opacity-100 transition-opacity shadow-sm"
+                          title="View Full Cover / Wallpaper"
+                          aria-label="View Full Cover or Wallpaper"
+                        >
+                          <Maximize size={12} />
+                        </button>
+                      )}
                     </a>
 
                     <div className="p-3 flex flex-col flex-1">
@@ -1125,7 +1441,7 @@ export default function VaultDashboard({
                               {item.fileSize && <span> • {(item.fileSize / 1024 / 1024).toFixed(1)} MB</span>}
                             </>
                           ) : (
-                            item.platform === 'youtube' ? 'Video' : item.platform === 'instagram' ? 'Post' : item.platform === 'image' ? 'Image' : 'Website'
+                            item.platform === 'youtube' ? 'Video' : item.platform === 'instagram' ? 'REEL' : item.platform === 'image' ? 'Image' : 'Website'
                           )}
                         </span>
                         
@@ -1144,9 +1460,24 @@ export default function VaultDashboard({
                           
                           {/* Dropdown Menu */}
                           <div className={`absolute right-0 bottom-full mb-1 w-40 bg-white border border-stone-200 rounded-xl shadow-lg transition-all z-50 overflow-hidden flex flex-col py-1 ${openDropdownId === item.id ? 'opacity-100 visible' : 'opacity-0 invisible pointer-events-none'}`}>
-                            <span className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold px-3 py-1.5 border-b border-stone-50 mb-1">
-                              Select Folder
-                            </span>
+                            <div className="flex items-center justify-between px-3 py-1.5 border-b border-stone-50 mb-1">
+                              <span className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">
+                                Select Folder
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setOpenDropdownId(null);
+                                  openEditItemModal(item);
+                                }}
+                                className="p-1 text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 rounded-md transition-colors"
+                                title="Edit title & tag"
+                                aria-label="Edit title and tag"
+                              >
+                                <Pencil size={12} />
+                              </button>
+                            </div>
                             {(() => {
                               const available = categories.filter(c => c.id !== category.id);
                               if (available.length === 0) {
@@ -1763,6 +2094,234 @@ export default function VaultDashboard({
          </div>
       </div>
     )}
+      {editingItemModal && (
+        <div
+          className="fixed inset-0 z-[70] bg-zinc-900/50 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150"
+          onClick={() => setEditingItemModal(null)}
+        >
+          <form
+            onSubmit={handleSaveItemEdit}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl w-full max-w-md border border-stone-200 shadow-2xl overflow-hidden flex flex-col"
+          >
+            <div className="px-5 py-4 border-b border-stone-100 flex items-center justify-between">
+              <h3 className="text-base font-semibold text-zinc-900">Edit Item</h3>
+              <button
+                type="button"
+                onClick={() => setEditingItemModal(null)}
+                className="p-1.5 text-zinc-400 hover:text-zinc-700 rounded-lg hover:bg-zinc-100 transition-colors"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-1.5">
+                  Title
+                </label>
+                <input
+                  type="text"
+                  autoFocus
+                  required
+                  value={editingItemModal.title}
+                  onChange={(e) =>
+                    setEditingItemModal(prev => (prev ? { ...prev, title: e.target.value } : null))
+                  }
+                  placeholder="Enter item title..."
+                  className="w-full px-3.5 py-2.5 text-sm bg-zinc-50 border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-400 text-zinc-800"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-500">
+                    Tag Label (Optional)
+                  </label>
+                  {(editingItemModal.tagLabel || editingItemModal.tagColor) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingItemModal(prev =>
+                          prev ? { ...prev, tagLabel: '', tagColor: '' } : null
+                        )
+                      }
+                      className="text-[11px] font-medium text-red-500 hover:text-red-600 transition-colors"
+                    >
+                      Clear Tag
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  value={editingItemModal.tagLabel}
+                  onChange={(e) =>
+                    setEditingItemModal(prev => (prev ? { ...prev, tagLabel: e.target.value } : null))
+                  }
+                  placeholder="e.g. Watch Later, Important, AI..."
+                  className="w-full px-3.5 py-2.5 text-sm bg-zinc-50 border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-400 text-zinc-800"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5 gap-2">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-500">
+                    Custom Cover Image (Optional)
+                  </label>
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    {editingItemModal.platform === 'instagram' && (
+                      <button
+                        type="button"
+                        onClick={handleRefreshItemMetadata}
+                        disabled={isRefreshingMeta}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-600 hover:text-zinc-900 disabled:opacity-50 transition-colors"
+                      >
+                        <RefreshCw size={11} className={isRefreshingMeta ? 'animate-spin' : ''} />
+                        <span>{isRefreshingMeta ? 'Refreshing...' : 'Refresh Metadata'}</span>
+                      </button>
+                    )}
+                    {editingItemModal.thumbnailUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingItemModal(prev => (prev ? { ...prev, thumbnailUrl: '' } : null))
+                        }
+                        className="text-[11px] font-medium text-red-500 hover:text-red-600 transition-colors"
+                      >
+                        Clear Cover
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={editingItemModal.thumbnailUrl}
+                    onChange={(e) =>
+                      setEditingItemModal(prev =>
+                        prev ? { ...prev, thumbnailUrl: e.target.value } : null
+                      )
+                    }
+                    placeholder="Paste cover image URL or upload..."
+                    className="flex-1 min-w-0 px-3.5 py-2 text-sm bg-zinc-50 border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-400 text-zinc-800"
+                  />
+                  <label className="cursor-pointer shrink-0 inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white border border-stone-200 hover:bg-zinc-50 text-zinc-700 rounded-xl transition-colors">
+                    <Upload size={13} />
+                    <span>{isUploadingCover ? '...' : 'Upload'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      disabled={isUploadingCover}
+                      onChange={handleUploadCustomCover}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-2">
+                  Glowing Tag Color
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {Object.entries(TAG_COLOR_STYLES).map(([key, style]) => {
+                    const isSelected = editingItemModal.tagColor === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() =>
+                          setEditingItemModal(prev =>
+                            prev ? { ...prev, tagColor: isSelected ? '' : key } : null
+                          )
+                        }
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-all ${
+                          isSelected
+                            ? `${style.bg} ${style.text} ${style.border} ${style.glow}`
+                            : 'bg-white text-zinc-600 border-stone-200 hover:bg-zinc-50'
+                        }`}
+                      >
+                        <span className={`w-2 h-2 rounded-full ${style.dot}`} />
+                        <span>{style.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 bg-zinc-50/70 border-t border-stone-100 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingItemModal(null)}
+                className="px-4 py-2 text-xs sm:text-sm font-medium text-zinc-600 hover:bg-zinc-100 rounded-xl transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSavingItemEdit || !editingItemModal.title.trim()}
+                className="px-4 py-2 text-xs sm:text-sm font-medium text-white bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 rounded-xl transition-colors"
+              >
+                Save Changes
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      {previewReelCover && (
+        <div
+          className="fixed inset-0 z-[95] bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-4 sm:p-6 animate-in fade-in duration-150"
+          onClick={() => setPreviewReelCover(null)}
+        >
+          <div
+            className="relative max-w-3xl w-full flex flex-col items-center gap-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setPreviewReelCover(null)}
+              className="self-end p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
+              aria-label="Close full cover preview"
+            >
+              <X size={20} />
+            </button>
+
+            {previewReelCover.thumbnailUrl && (
+              <img
+                src={getDisplayThumbnailUrl(previewReelCover.thumbnailUrl) || previewReelCover.thumbnailUrl}
+                alt={previewReelCover.title}
+                referrerPolicy="no-referrer"
+                className="max-h-[72vh] max-w-full w-auto object-contain rounded-2xl shadow-2xl border border-white/10 bg-zinc-950"
+              />
+            )}
+
+            <div className="w-full max-w-lg text-center space-y-3">
+              <p className="text-sm font-medium text-white/95 line-clamp-2">
+                {previewReelCover.title}
+              </p>
+              <div className="flex items-center justify-center gap-3">
+                <a
+                  href={previewReelCover.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white text-zinc-900 hover:bg-zinc-100 text-xs sm:text-sm font-semibold transition-colors shadow-sm"
+                >
+                  <ExternalLink size={14} />
+                  <span>{previewReelCover.platform === 'instagram' ? 'Open Original Reel' : 'Open Original'}</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewReelCover(null)}
+                  className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-medium transition-colors"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
       {expandedFolderModal && (
         <div className="fixed inset-0 z-[60] bg-zinc-50 flex flex-col animate-in fade-in duration-200">
           <div className="flex justify-between items-center px-8 py-4 bg-white border-b border-stone-200 shadow-sm shrink-0">
@@ -1784,7 +2343,8 @@ export default function VaultDashboard({
           <div className="flex-1 w-full mx-auto p-8 overflow-y-auto custom-scrollbar">
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-6">
               {expandedFolderModal.items.map((item) => (
-                <div key={item.id} className="group relative flex flex-col rounded-2xl overflow-hidden border border-stone-100 bg-white hover:shadow-md transition-all h-full">
+                <div key={item.id} className="group relative flex flex-col rounded-2xl border border-stone-100 bg-white hover:shadow-md transition-all h-full">
+                  {renderItemTagBadge(item)}
                   {/* Platform Badge */}
                   <div className="absolute top-2 left-2 z-10 p-1.5 bg-white/90 backdrop-blur border border-stone-200 rounded-lg shadow-sm pointer-events-none">
                     {item.platform === 'youtube' ? <Play size={14} className="text-red-500" /> : 
@@ -1800,20 +2360,26 @@ export default function VaultDashboard({
                   {/* Delete Icon on Hover */}
                   <button 
                     onClick={() => handleDelete(item.id, expandedFolderModal.id)}
-                    className="absolute top-2 right-2 p-1.5 bg-white/90 backdrop-blur border border-stone-200 rounded-lg text-zinc-400 hover:text-red-500 hover:border-red-200 opacity-0 group-hover:opacity-100 transition-all z-10"
+                    className={`absolute ${(item.tagLabel || item.tagColor) ? 'top-2 left-11' : 'top-2 right-2'} p-1.5 bg-white/90 backdrop-blur border border-stone-200 rounded-lg text-zinc-400 hover:text-red-500 hover:border-red-200 opacity-0 group-hover:opacity-100 transition-all z-10`}
                     title="Delete Item"
                   >
                     <Trash2 size={14} />
                   </button>
 
                   {/* Clickable Image */}
-                  <a href={item.url} onClick={item.isLocal && item.platform !== 'image' && item.platform !== 'pdf' ? (e) => handleDownload(e, item.url, item.title) : undefined} target={item.isLocal && item.platform !== 'image' && item.platform !== 'pdf' ? undefined : "_blank"} rel="noopener noreferrer" className="block relative w-full shrink-0 overflow-hidden bg-zinc-200 group/img aspect-video" download={item.isLocal ? item.title : undefined}>
+                  <a href={item.url} onClick={item.isLocal && item.platform !== 'image' && item.platform !== 'pdf' ? (e) => handleDownload(e, item.url, item.title) : undefined} target={item.isLocal && item.platform !== 'image' && item.platform !== 'pdf' ? undefined : "_blank"} rel="noopener noreferrer" className={`block relative w-full shrink-0 overflow-hidden rounded-t-2xl bg-zinc-200 group/img ${item.platform === 'instagram' ? 'aspect-[3/4]' : 'aspect-video'}`} download={item.isLocal ? item.title : undefined}>
                     {item.thumbnailUrl ? (
                       <img 
-                        src={item.thumbnailUrl} 
+                        src={getDisplayThumbnailUrl(item.thumbnailUrl) || item.thumbnailUrl} 
                         alt={item.title} 
-                        className={`w-full h-full group-hover/img:scale-105 transition-transform duration-500 ${item.thumbnailUrl.includes('s2/favicons') ? 'object-contain p-4 bg-zinc-50' : 'object-cover'}`} 
+                        referrerPolicy="no-referrer"
+                        className={`w-full h-full group-hover/img:scale-105 transition-transform duration-500 ${item.thumbnailUrl.includes('s2/favicons') ? 'object-contain p-4 bg-zinc-50' : 'object-cover object-center'}`} 
                       />
+                    ) : item.platform === 'instagram' ? (
+                      <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-fuchsia-600 via-pink-500 to-amber-500 text-white p-4">
+                        <Camera size={28} className="opacity-90 drop-shadow" />
+                        <span className="mt-1.5 text-[10px] font-bold uppercase tracking-widest opacity-90">REEL</span>
+                      </div>
                     ) : (
                       <div className="w-full h-full flex flex-col items-center justify-center bg-zinc-100 text-zinc-300">
                          {item.platform === 'pdf' ? <FileText size={32} /> : 
@@ -1825,6 +2391,21 @@ export default function VaultDashboard({
                       </div>
                     )}
                     <div className="absolute inset-0 bg-black/0 group-hover/img:bg-black/5 transition-colors"></div>
+                    {item.thumbnailUrl && !item.thumbnailUrl.includes('s2/favicons') && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setPreviewReelCover(item);
+                        }}
+                        className="absolute bottom-2 right-2 z-10 p-1.5 bg-black/55 hover:bg-black/80 text-white rounded-lg backdrop-blur-sm opacity-100 sm:opacity-0 group-hover/img:opacity-100 transition-opacity shadow-sm"
+                        title="View Full Cover / Wallpaper"
+                        aria-label="View Full Cover or Wallpaper"
+                      >
+                        <Maximize size={12} />
+                      </button>
+                    )}
                   </a>
 
                   <div className="p-3 flex flex-col flex-1">
@@ -1846,7 +2427,7 @@ export default function VaultDashboard({
                             {item.fileSize && <span> • {(item.fileSize / 1024 / 1024).toFixed(1)} MB</span>}
                           </>
                         ) : (
-                          item.platform === 'youtube' ? 'Video' : item.platform === 'instagram' ? 'Post' : item.platform === 'image' ? 'Image' : 'Website'
+                          item.platform === 'youtube' ? 'Video' : item.platform === 'instagram' ? 'REEL' : item.platform === 'image' ? 'Image' : 'Website'
                         )}
                       </span>
                       
@@ -1865,9 +2446,24 @@ export default function VaultDashboard({
                         
                         {/* Dropdown Menu */}
                         <div className={`absolute right-0 bottom-full mb-1 w-40 bg-white border border-stone-200 rounded-xl shadow-lg transition-all z-50 overflow-hidden flex flex-col py-1 ${openDropdownId === item.id ? 'opacity-100 visible' : 'opacity-0 invisible pointer-events-none'}`}>
-                          <span className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold px-3 py-1.5 border-b border-stone-50 mb-1">
-                            Select Folder
-                          </span>
+                          <div className="flex items-center justify-between px-3 py-1.5 border-b border-stone-50 mb-1">
+                            <span className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">
+                              Select Folder
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenDropdownId(null);
+                                openEditItemModal(item);
+                              }}
+                              className="p-1 text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 rounded-md transition-colors"
+                              title="Edit title & tag"
+                              aria-label="Edit title and tag"
+                            >
+                              <Pencil size={12} />
+                            </button>
+                          </div>
                           {(() => {
                             const available = categories.filter(c => c.id !== expandedFolderModal.id);
                             if (available.length === 0) {
