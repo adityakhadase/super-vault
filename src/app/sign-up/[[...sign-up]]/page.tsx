@@ -1,12 +1,13 @@
-import { Suspense } from 'react';
-import { SignUp } from '@clerk/nextjs';
+import { Suspense } from "react";
+import { SignUp } from "@clerk/nextjs";
+import { AuthShell, clerkAppearance } from "@/components/vault/auth-shell";
 
-export default function SignUpPage() {
+export default function Page() {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#f9f9fb] p-4">
-      <Suspense fallback={<div className="text-sm text-zinc-500">Loading sign up...</div>}>
-        <SignUp />
+    <AuthShell>
+      <Suspense fallback={<div className="text-sm text-[#71717A]">Loading sign up...</div>}>
+        <SignUp appearance={clerkAppearance} />
       </Suspense>
-    </div>
+    </AuthShell>
   );
 }
