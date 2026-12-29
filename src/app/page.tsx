@@ -1,5 +1,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { auth } from "@clerk/nextjs/server";
 import { RisingText } from "@/components/vault/effects";
 import { HeroFloatingCards } from "@/components/vault/floating-cards";
 import { LogoStrip } from "@/components/vault/logo-strip";
@@ -17,7 +19,12 @@ const SecuritySection = dynamic(() =>
   import("@/components/vault/security-section").then((mod) => mod.SecuritySection)
 );
 
-export default function LandingPage() {
+export default async function LandingPage() {
+  const { userId } = await auth();
+  if (userId) {
+    redirect("/dashboard");
+  }
+
   return (
     <div
       id="sv-root"
