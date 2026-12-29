@@ -1,8 +1,16 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
-import { UserButton } from '@clerk/nextjs';
-import { Check, FolderInput, Plus, Link2, Folder, ExternalLink, Image as ImageIcon, Search, Trash2, MoreHorizontal, FolderOutput, Play, Globe, Bookmark, Camera, FolderPlus, Pencil, ListVideo, Lock, Upload, X, Settings, Maximize, FileUp, FolderUp, FileText, Code, Archive, File, Download, Key, User, Eye, EyeOff, Phone, MapPin, Mail, Hash, ChevronRight, Copy, RefreshCw } from 'lucide-react';
+import { useState, useEffect, useMemo, useRef } from 'react';
+import dynamic from 'next/dynamic';
+import { useClerk, useUser } from '@clerk/nextjs';
+import { useVaultTheme } from './vault/effects';
+import { VaultNavbar } from './vault/vault-shell';
+import { Check, FolderInput, Plus, Link2, Folder, ExternalLink, Image as ImageIcon, Search, Trash2, MoreHorizontal, FolderOutput, Play, Globe, Bookmark, Camera, Film, FolderPlus, Pencil, ListVideo, Lock, LogOut, Upload, X, Settings, Maximize, FileUp, FolderUp, FileText, Code, Archive, File, Download, Key, User, UserRound, Eye, EyeOff, Phone, MapPin, Mail, Hash, ChevronRight, Copy, RefreshCw } from 'lucide-react';
+
+const SecretCodeModals = dynamic(
+  () => import('./vault/secret-code-modals').then((m) => m.SecretCodeModals),
+  { ssr: false }
+);
 
 type Item = {
   id: string;
@@ -180,6 +188,103 @@ export default function VaultDashboard({
   const [secretMedia, setSecretMedia] = useState<SecretMedia[]>(initialSecretMedia);
   const [activeJobsCount, setActiveJobsCount] = useState(0);
   const [processingError, setProcessingError] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  useVaultTheme();
+  const { openUserProfile, signOut } = useClerk();
+  const { user } = useUser();
+  const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
+  const profileBtnRef = useRef<HTMLButtonElement>(null);
+  const [hasFolderCode, setHasFolderCode] = useState(false);
+  const [hasNotepadCode, setHasNotepadCode] = useState(false);
+  const [isSecretCodeModalOpen, setIsSecretCodeModalOpen] = useState(false);
+  const [changeCodeVaultType, setChangeCodeVaultType] = useState<'folder' | 'notepad' | null>(null);
+  const [folderCodeForm, setFolderCodeForm] = useState({
+    currentCode: '',
+    newCode: '',
+    confirmCode: '',
+  });
+  const [notepadCodeForm, setNotepadCodeForm] = useState({
+    currentCode: '',
+    newCode: '',
+    confirmCode: '',
+  });
+  const [folderCodeFeedback, setFolderCodeFeedback] = useState<{ error?: string; success?: string }>({});
+  const [notepadCodeFeedback, setNotepadCodeFeedback] = useState<{ error?: string; success?: string }>({});
+  const [savingCodeType, setSavingCodeType] = useState<'folder' | 'notepad' | null>(null);
+  const [hasLoadedSecretStatus, setHasLoadedSecretStatus] = useState(false);
+
+  const ensureSecretCodeStatusLoaded = () => {
+    if (hasLoadedSecretStatus) return;
+    setHasLoadedSecretStatus(true);
+    fetch('/api/user/secret-codes')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data) {
+          setHasFolderCode(Boolean(data.hasFolderCode));
+          setHasNotepadCode(Boolean(data.hasNotepadCode));
+        }
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    if (!isProfileMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent | TouchEvent) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
+        setIsProfileMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsProfileMenuOpen(false);
+        profileBtnRef.current?.focus();
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isProfileMenuOpen]);
+
+  const isValidUrlInput = useMemo(() => {
+    const trimmed = url.trim();
+    if (!trimmed) return false;
+    try {
+      const candidate = trimmed.startsWith('http://') || trimmed.startsWith('https://')
+        ? trimmed
+        : `https://${trimmed}`;
+      const parsed = new URL(candidate);
+      return parsed.hostname.includes('.') || parsed.hostname === 'localhost';
+    } catch {
+      return false;
+    }
+  }, [url]);
+
+  useEffect(() => {
+    const handleSlashShortcut = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener('keydown', handleSlashShortcut);
+    return () => window.removeEventListener('keydown', handleSlashShortcut);
+  }, []);
   const [isUploadingMedia, setIsUploadingMedia] = useState(false);
   const [uploadQueueStatus, setUploadQueueStatus] = useState<string | null>(null);
   const [previewMedia, setPreviewMedia] = useState<SecretMedia | null>(null);
@@ -342,11 +447,37 @@ export default function VaultDashboard({
   }, []);
 
   useEffect(() => {
-    if (searchQuery === config.secretNotepadCode) {
-      setSearchQuery('');
-      setNotepadActive(true);
-    }
-  }, [searchQuery, config.secretNotepadCode]);
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 4) return;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/user/secret-codes/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: trimmed }),
+        });
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (cancelled) return;
+        if (data?.match === 'folder') {
+          setSearchQuery('');
+          setSecretMode(true);
+        } else if (data?.match === 'notepad') {
+          setSearchQuery('');
+          setNotepadActive(true);
+        }
+      } catch {
+        // Keep search bar feeling normal on transient errors
+      }
+    }, 180);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchQuery]);
 
   useEffect(() => {
     if (!notepadActive || !activeNoteId) return;
@@ -445,6 +576,7 @@ export default function VaultDashboard({
     }
 
     setProcessingError(null);
+    setSaveStatus('saving');
     setUrl('');
     setActiveJobsCount(prev => prev + 1);
 
@@ -471,11 +603,17 @@ export default function VaultDashboard({
           }
           return next;
         });
+        setSaveStatus('saved');
+        setTimeout(() => {
+          setSaveStatus(prev => (prev === 'saved' ? 'idle' : prev));
+        }, 1800);
       } else {
+        setSaveStatus('idle');
         showProcessingError('Failed to save link. Please check the URL.');
       }
     } catch (error) {
       console.error(error);
+      setSaveStatus('idle');
       showProcessingError('Network error while saving link.');
     } finally {
       setActiveJobsCount(prev => Math.max(0, prev - 1));
@@ -548,36 +686,82 @@ export default function VaultDashboard({
     }
   };
 
-  useEffect(() => {
-    if (searchQuery === config.secretFolderCode) {
-      setSearchQuery('');
-      setSecretMode(true);
-    }
-  }, [searchQuery, config.secretFolderCode]);
+  const openSecretCodeModal = () => {
+    ensureSecretCodeStatusLoaded();
+    setFolderCodeForm({ currentCode: '', newCode: '', confirmCode: '' });
+    setNotepadCodeForm({ currentCode: '', newCode: '', confirmCode: '' });
+    setFolderCodeFeedback({});
+    setNotepadCodeFeedback({});
+    setIsSecretCodeModalOpen(true);
+  };
 
-  const handleUpdateCode = async (type: 'folder' | 'notepad') => {
-    const newCode = prompt(`Enter new trigger code for ${type === 'folder' ? 'Secret Vault Folder' : 'Secret Notepad'}:`);
-    if (!newCode || newCode.trim() === '') return;
-    
-    const payload = type === 'folder' ? { secretFolderCode: newCode } : { secretNotepadCode: newCode };
-    
+  const openChangeCodeModal = (type: 'folder' | 'notepad') => {
+    ensureSecretCodeStatusLoaded();
+    if (type === 'folder') {
+      setFolderCodeForm({ currentCode: '', newCode: '', confirmCode: '' });
+      setFolderCodeFeedback({});
+    } else {
+      setNotepadCodeForm({ currentCode: '', newCode: '', confirmCode: '' });
+      setNotepadCodeFeedback({});
+    }
+    setChangeCodeVaultType(type);
+  };
+
+  const handleSaveVaultCode = async (type: 'folder' | 'notepad', e: React.FormEvent) => {
+    e.preventDefault();
+    const form = type === 'folder' ? folderCodeForm : notepadCodeForm;
+    const setForm = type === 'folder' ? setFolderCodeForm : setNotepadCodeForm;
+    const setFeedback = type === 'folder' ? setFolderCodeFeedback : setNotepadCodeFeedback;
+    const alreadyConfigured = type === 'folder' ? hasFolderCode : hasNotepadCode;
+
+    setFeedback({});
+
+    const newCode = form.newCode.trim();
+    const confirmCode = form.confirmCode.trim();
+    const currentCode = form.currentCode.trim();
+
+    if (newCode.length < 4) {
+      setFeedback({ error: 'Code must be at least 4 characters.' });
+      return;
+    }
+    if (newCode !== confirmCode) {
+      setFeedback({ error: 'New code and confirmation do not match.' });
+      return;
+    }
+    if (alreadyConfigured && !currentCode) {
+      setFeedback({ error: 'Current code is required.' });
+      return;
+    }
+
+    setSavingCodeType(type);
     try {
-      const res = await fetch('/api/settings', {
+      const res = await fetch('/api/user/secret-codes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify({
+          type,
+          newCode,
+          ...(alreadyConfigured ? { currentCode } : {}),
+        }),
       });
-      if (res.ok) {
-        const updatedConfig = await res.json();
-        setConfig(updatedConfig);
-        alert('Access code updated successfully!');
-        if (type === 'folder') setSecretMode(false);
-        if (type === 'notepad') setNotepadActive(false);
-        setSearchQuery('');
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ error: data?.error || 'Failed to save code.' });
+        return;
       }
-    } catch (error) {
-      console.error(error);
-      alert('Failed to update code.');
+      setHasFolderCode(Boolean(data.hasFolderCode));
+      setHasNotepadCode(Boolean(data.hasNotepadCode));
+      setForm({ currentCode: '', newCode: '', confirmCode: '' });
+      setFeedback({
+        success:
+          type === 'folder'
+            ? 'Secret Folder code saved.'
+            : 'Secret Notepad code saved.',
+      });
+    } catch {
+      setFeedback({ error: 'Network error while saving code.' });
+    } finally {
+      setSavingCodeType(null);
     }
   };
 
@@ -854,6 +1038,24 @@ export default function VaultDashboard({
     }
   };
 
+  const [failedThumbIds, setFailedThumbIds] = useState<Set<string>>(() => new Set());
+  const markThumbFailed = (id: string) => {
+    setFailedThumbIds(prev => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  };
+  const clearThumbFailed = (id: string) => {
+    setFailedThumbIds(prev => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  };
+
   const getDisplayThumbnailUrl = (rawUrl?: string | null) => {
     if (!rawUrl) return null;
     if (rawUrl.includes('cdninstagram.com') || rawUrl.includes('fbcdn.net')) {
@@ -903,6 +1105,7 @@ export default function VaultDashboard({
               }
             : null
         );
+        clearThumbFailed(editingItemModal.id);
         applyItemUpdateLocally(editingItemModal.id, {
           title: updated.title,
           thumbnailUrl: updated.thumbnailUrl ?? null,
@@ -968,6 +1171,7 @@ export default function VaultDashboard({
     const finalThumb = editingItemModal.thumbnailUrl.trim() || null;
 
     setIsSavingItemEdit(true);
+    clearThumbFailed(editingItemModal.id);
     applyItemUpdateLocally(editingItemModal.id, {
       title: trimmedTitle,
       tagLabel: finalTagLabel,
@@ -1055,18 +1259,101 @@ export default function VaultDashboard({
   }, [categories, secretMode, searchQuery, publicCategories, secretCategories]);
 
   return (
-    <div className="min-h-screen bg-[#f9f9fb] text-zinc-800 font-sans flex flex-col overflow-x-hidden">
-      {/* Top Navigation Bar */}
-      <header className="border-b border-stone-200 bg-white/80 backdrop-blur-md sticky top-0 z-40 px-4 sm:px-6 py-4 flex items-center justify-between gap-3 shrink-0">
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 truncate">Super Vault</h1>
-        <div className="flex items-center space-x-3 sm:space-x-4 shrink-0">
-          <div className="flex items-center space-x-1.5 sm:space-x-2 text-zinc-400">
-            <Lock size={14} className="opacity-70 shrink-0" />
-            <span className="text-[10px] sm:text-xs font-semibold tracking-wider uppercase">Private Digital Sanctuary</span>
+    <div className="sv-dash min-h-screen bg-[#f9f9fb] text-zinc-800 font-sans flex flex-col overflow-x-hidden">
+      {/* Top Navigation Bar (shared floating pill style) */}
+      <VaultNavbar
+        dashboardRight={
+          <div ref={profileMenuRef} className="relative">
+            <button
+              ref={profileBtnRef}
+              type="button"
+              aria-label="Profile"
+              aria-haspopup="menu"
+              aria-expanded={isProfileMenuOpen}
+              onClick={() => {
+                ensureSecretCodeStatusLoaded();
+                setIsProfileMenuOpen((prev) => !prev);
+              }}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-[var(--line)] bg-transparent px-4 max-[479px]:w-10 max-[479px]:px-0 text-sm font-medium text-[var(--fg)] hover:bg-[var(--d-surface)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4F46E5]/40 focus-visible:ring-offset-1"
+            >
+              <UserRound className="size-4 shrink-0" aria-hidden />
+              <span className="hidden min-[480px]:inline">Profile</span>
+            </button>
+
+            {isProfileMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Account menu"
+                className="absolute right-0 top-full mt-2 w-64 rounded-2xl border border-[var(--d-border)] bg-[var(--d-card)] shadow-xl z-50 overflow-hidden"
+              >
+                <div className="px-4 py-3 border-b border-[var(--d-border)]">
+                  <p className="text-sm font-semibold text-[var(--d-heading)] truncate">
+                    {user?.fullName || user?.username || 'Account'}
+                  </p>
+                  {user?.primaryEmailAddress?.emailAddress && (
+                    <p className="text-xs text-[var(--d-muted)] truncate mt-0.5">
+                      {user.primaryEmailAddress.emailAddress}
+                    </p>
+                  )}
+                </div>
+                <div className="p-1.5 flex flex-col gap-0.5">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsProfileMenuOpen(false);
+                      openUserProfile();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--d-text)] hover:bg-[var(--d-surface)] hover:text-[var(--d-heading)] rounded-xl transition-colors text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4F46E5]/40"
+                  >
+                    <Settings className="size-4 text-[var(--d-muted)] shrink-0" aria-hidden />
+                    <span>Manage account</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsProfileMenuOpen(false);
+                      openSecretCodeModal();
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-3 py-2 text-sm text-[var(--d-text)] hover:bg-[var(--d-surface)] hover:text-[var(--d-heading)] rounded-xl transition-colors text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4F46E5]/40"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Lock className="size-4 text-[var(--d-muted)] shrink-0" aria-hidden />
+                      <span>Secret Vaults</span>
+                    </span>
+                    <span
+                      className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${
+                        hasFolderCode && hasNotepadCode
+                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                          : 'bg-[var(--d-surface)] text-[var(--d-muted)]'
+                      }`}
+                    >
+                      {hasFolderCode && hasNotepadCode
+                        ? 'Configured'
+                        : hasFolderCode || hasNotepadCode
+                        ? '1/2 set'
+                        : 'Not Set'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsProfileMenuOpen(false);
+                      signOut({ redirectUrl: '/' });
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-xl transition-colors text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/40"
+                  >
+                    <LogOut className="size-4 shrink-0" aria-hidden />
+                    <span>Sign out</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
-          <UserButton />
-        </div>
-      </header>
+        }
+      />
 
       {/* Main Dashboard Content */}
       <main className="flex-1 w-full p-6 md:p-12">
@@ -1119,89 +1406,142 @@ export default function VaultDashboard({
              {/* Non-blocking background queue: no overlay over dropzone */}
           </div>
           
-          {/* Action Bar: Search & Quick Utilities */}
-          <div className="w-full max-w-4xl flex flex-col sm:flex-row justify-between items-center gap-4">
-            {/* Real-time Search */}
-            <div className="flex-1 w-full flex items-center bg-white border border-stone-200 rounded-2xl shadow-sm overflow-hidden focus-within:ring-2 focus-within:ring-zinc-200 focus-within:border-zinc-300 transition-all h-12 max-w-full sm:max-w-xs">
-              <div className="pl-4 text-zinc-400">
-                <Search size={16} />
-              </div>
+          {/* Action Bar: Search, URL Paste & New Folder */}
+          <div className="w-full flex flex-col sm:flex-row sm:items-center gap-3">
+            {/* Search Box (~35% width on desktop) */}
+            <div className="w-full sm:w-[35%] sm:shrink-0 h-12 bg-white border border-[#E5E7EB] rounded-xl flex items-center px-3.5 gap-2.5 focus-within:ring-2 focus-within:ring-zinc-900/15 focus-within:border-zinc-400 transition-all">
+              <Search size={16} className="text-zinc-400 shrink-0" />
               <input
+                ref={searchInputRef}
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search your vault..."
-                className="w-full outline-none py-3 px-3 text-zinc-700 bg-transparent placeholder-zinc-400 text-sm"
+                className="w-full min-w-0 outline-none bg-transparent text-sm text-zinc-800 placeholder-zinc-400"
               />
+              {searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    searchInputRef.current?.focus();
+                  }}
+                  aria-label="Clear search"
+                  className="p-1 text-zinc-400 hover:text-zinc-700 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 shrink-0 transition-colors"
+                >
+                  <X size={14} />
+                </button>
+              ) : (
+                <kbd className="hidden sm:inline-flex items-center justify-center px-1.5 py-0.5 text-[11px] font-medium text-zinc-400 bg-zinc-50 border border-[#E5E7EB] rounded shrink-0">
+                  /
+                </kbd>
+              )}
             </div>
 
-            {/* Link Paste Bar & New Folder */}
-            <div className="w-full sm:w-auto flex flex-col sm:flex-row items-center space-y-3 sm:space-y-0 sm:space-x-4 flex-1 justify-end">
-              
-              {/* URL Input Form */}
-              <form onSubmit={(e) => { e.preventDefault(); processUrl(url); }} className="w-full max-w-full sm:max-w-sm relative flex">
-                <div className="w-full flex items-center bg-white border border-stone-200 rounded-2xl shadow-sm overflow-hidden focus-within:ring-2 focus-within:ring-zinc-200 focus-within:border-zinc-300 transition-all h-12">
-                  <div className="pl-4 text-zinc-400">
-                    <Link2 size={16} />
-                  </div>
-                  <input
-                    type="text"
-                    value={url}
-                    onChange={(e) => setUrl(e.target.value)}
-                    placeholder="Paste URL (YouTube, Drive, Site)..."
-                    className="flex-1 outline-none py-3 px-3 text-zinc-700 bg-transparent placeholder-zinc-400 text-sm"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!url.trim()}
-                    className="mr-1.5 bg-zinc-800 hover:bg-zinc-700 text-white h-9 px-4 rounded-xl font-medium text-sm transition-colors disabled:opacity-50 flex items-center justify-center shrink-0 whitespace-nowrap"
-                  >
-                    <span>Save Link</span>
-                  </button>
-                </div>
-              </form>
+            {/* URL Paste Box (remaining width) */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (isValidUrlInput && saveStatus !== 'saving') processUrl(url);
+              }}
+              className="w-full sm:flex-1 min-w-0"
+            >
+              <div className="h-12 w-full bg-white border border-[#E5E7EB] rounded-xl flex items-center pl-3.5 pr-1.5 gap-2.5 focus-within:ring-2 focus-within:ring-zinc-900/15 focus-within:border-zinc-400 transition-all">
+                <Link2 size={16} className="text-zinc-400 shrink-0" />
+                <input
+                  type="text"
+                  value={url}
+                  onChange={(e) => {
+                    setUrl(e.target.value);
+                    if (processingError) setProcessingError(null);
+                  }}
+                  placeholder="Paste a link..."
+                  className="flex-1 min-w-0 outline-none bg-transparent text-sm text-zinc-800 placeholder-zinc-400"
+                />
+                <button
+                  type="submit"
+                  disabled={saveStatus === 'saving' || (!isValidUrlInput && saveStatus === 'idle')}
+                  className={`h-9 px-4 rounded-lg font-medium text-sm transition-colors flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/30 focus-visible:ring-offset-1 ${
+                    saveStatus === 'saving' || saveStatus === 'saved' || isValidUrlInput
+                      ? 'bg-black hover:bg-zinc-800 text-white border border-transparent dark:border-zinc-700 cursor-pointer'
+                      : 'sv-save-btn-empty bg-zinc-100 text-zinc-400 cursor-not-allowed'
+                  }`}
+                >
+                  {saveStatus === 'saving' ? (
+                    <>
+                      <span className="w-3.5 h-3.5 rounded-full border-2 border-white/30 border-t-white animate-spin shrink-0" />
+                      <span>Saving</span>
+                    </>
+                  ) : saveStatus === 'saved' ? (
+                    <>
+                      <Check size={14} className="shrink-0" />
+                      <span>Saved</span>
+                    </>
+                  ) : (
+                    <span>Save</span>
+                  )}
+                </button>
+              </div>
+            </form>
 
             {/* Lock Vault Toggle */}
             {secretMode && (
-              <button 
+              <button
+                type="button"
                 onClick={() => setSecretMode(false)}
-                className="flex items-center space-x-2 text-sm font-medium text-white bg-red-500 hover:bg-red-600 transition-colors py-2 px-4 rounded-lg shadow-sm h-[38px] shrink-0 whitespace-nowrap"
+                className="w-full sm:w-auto h-12 px-4 flex items-center justify-center gap-2 text-sm font-medium text-white bg-red-500 hover:bg-red-600 transition-colors rounded-xl shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/40"
               >
                 <Lock size={14} />
                 <span>Lock Vault</span>
               </button>
             )}
 
-            {/* New Folder Toggle */}
+            {/* New Folder */}
             {isAddingFolder ? (
-              <form onSubmit={handleAddFolder} className="flex items-center space-x-2 bg-white border border-stone-200 rounded-lg shadow-sm p-1 pl-4 h-[38px]">
-                <FolderPlus size={14} className="text-zinc-400" />
+              <form
+                onSubmit={handleAddFolder}
+                className="w-full sm:w-auto h-12 flex items-center gap-1.5 bg-white border border-[#E5E7EB] rounded-xl px-3 focus-within:ring-2 focus-within:ring-zinc-900/15 focus-within:border-zinc-400 shrink-0"
+              >
+                <FolderPlus size={16} className="text-zinc-400 shrink-0" />
                 <input
                   type="text"
                   autoFocus
                   value={newFolderName}
                   onChange={(e) => setNewFolderName(e.target.value)}
                   placeholder="Folder name..."
-                  className="outline-none px-1 text-sm text-zinc-700 bg-transparent w-28"
+                  className="outline-none px-1 text-sm text-zinc-800 bg-transparent w-full sm:w-28 min-w-0"
                   required
                 />
-                <button type="submit" disabled={isSavingFolder} className="p-1.5 bg-zinc-800 text-white rounded-md hover:bg-zinc-700 disabled:opacity-50 transition-colors">
+                <button
+                  type="submit"
+                  disabled={isSavingFolder}
+                  aria-label="Create folder"
+                  className="p-1.5 bg-zinc-900 text-white rounded-lg hover:bg-zinc-800 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/25 shrink-0"
+                >
                   <Plus size={14} />
                 </button>
-                <button type="button" onClick={() => { setIsAddingFolder(false); setNewFolderName(''); }} className="p-1.5 text-zinc-400 hover:text-zinc-600 rounded-md transition-colors">
-                  <Trash2 size={14} />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAddingFolder(false);
+                    setNewFolderName('');
+                  }}
+                  aria-label="Cancel new folder"
+                  className="p-1.5 text-zinc-400 hover:text-zinc-700 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 shrink-0"
+                >
+                  <X size={14} />
                 </button>
               </form>
             ) : (
-              <button 
+              <button
+                type="button"
                 onClick={() => setIsAddingFolder(true)}
-                className="flex items-center space-x-2 whitespace-nowrap shrink-0 text-sm font-medium text-zinc-500 hover:text-zinc-800 transition-colors bg-white border border-stone-100 py-2 px-4 rounded-lg shadow-sm h-[38px]"
+                className="w-full sm:w-auto h-12 px-4 flex items-center justify-center gap-2 whitespace-nowrap shrink-0 text-sm font-medium text-zinc-700 hover:text-zinc-900 bg-white hover:bg-zinc-100 border border-[#E5E7EB] rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20"
               >
-                <FolderPlus size={14} className="text-zinc-400" />
+                <FolderPlus size={16} className="text-zinc-500 shrink-0" />
                 <span>New Folder</span>
               </button>
             )}
-          </div>
           </div>
 
           {/* Compact Centered Non-Blocking Processing Indicator */}
@@ -1292,9 +1632,24 @@ export default function VaultDashboard({
                       <Pencil size={14} />
                     </button>
                     {category.isSecret && (
-                      <button onClick={() => handleUpdateCode('folder')} className="ml-3 text-xs flex items-center space-x-1 px-2 py-1 bg-zinc-100 hover:bg-zinc-200 text-zinc-600 rounded-md transition-colors" title="Change Access Code">
-                        <Settings size={12} /> <span>Code</span>
-                      </button>
+                      <div className="ml-2 flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openChangeCodeModal('folder')}
+                          className="text-xs flex items-center space-x-1 px-2.5 py-1 bg-zinc-100 hover:bg-zinc-200 text-zinc-600 rounded-md transition-colors cursor-pointer"
+                          title="Change Secret Folder Code"
+                        >
+                          <Settings size={12} /> <span>Change Code</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSecretMode(false)}
+                          className="text-xs flex items-center space-x-1 px-2.5 py-1 bg-zinc-100 hover:bg-zinc-200 text-zinc-600 rounded-md transition-colors cursor-pointer"
+                          title="Lock and return to main dashboard"
+                        >
+                          <span>Back to Vault</span>
+                        </button>
+                      </div>
                     )}
                   </>
                 )}
@@ -1382,17 +1737,20 @@ export default function VaultDashboard({
 
                     {/* Clickable Image */}
                     <a href={item.url} onClick={item.isLocal && item.platform !== 'image' && item.platform !== 'pdf' ? (e) => handleDownload(e, item.url, item.title) : undefined} target={item.isLocal && item.platform !== 'image' && item.platform !== 'pdf' ? undefined : "_blank"} rel="noopener noreferrer" className={`block relative w-full shrink-0 overflow-hidden rounded-t-2xl bg-zinc-200 group/img ${item.platform === 'instagram' ? 'aspect-[3/4]' : 'aspect-video'}`} download={item.isLocal ? item.title : undefined}>
-                      {item.thumbnailUrl ? (
+                      {item.thumbnailUrl && !failedThumbIds.has(item.id) ? (
                         <img 
                           src={getDisplayThumbnailUrl(item.thumbnailUrl) || item.thumbnailUrl} 
-                          alt={item.title} 
+                          alt="" 
+                          loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
+                          onError={() => markThumbFailed(item.id)}
                           className={`w-full h-full group-hover/img:scale-105 transition-transform duration-500 ${item.thumbnailUrl.includes('s2/favicons') ? 'object-contain p-4 bg-zinc-50' : 'object-cover object-center'}`} 
                         />
                       ) : item.platform === 'instagram' ? (
-                        <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-fuchsia-600 via-pink-500 to-amber-500 text-white p-4">
-                          <Camera size={28} className="opacity-90 drop-shadow" />
-                          <span className="mt-1.5 text-[10px] font-bold uppercase tracking-widest opacity-90">REEL</span>
+                        <div className="w-full h-full flex flex-col items-center justify-center bg-zinc-100 text-zinc-400 p-4">
+                          <Film size={28} className="text-zinc-400" />
+                          <span className="mt-1.5 text-[11px] font-medium text-zinc-500">No Cover</span>
                         </div>
                       ) : (
                         <div className="w-full h-full flex flex-col items-center justify-center bg-zinc-100 text-zinc-300">
@@ -1405,7 +1763,7 @@ export default function VaultDashboard({
                         </div>
                       )}
                       <div className="absolute inset-0 bg-black/0 group-hover/img:bg-black/5 transition-colors"></div>
-                      {item.thumbnailUrl && !item.thumbnailUrl.includes('s2/favicons') && (
+                      {item.thumbnailUrl && !failedThumbIds.has(item.id) && !item.thumbnailUrl.includes('s2/favicons') && (
                         <button
                           type="button"
                           onClick={(e) => {
@@ -1625,14 +1983,20 @@ export default function VaultDashboard({
               )}
             </div>
             <div className="flex items-center space-x-2 sm:space-x-3 w-full sm:w-auto">
-              <button onClick={() => handleUpdateCode('notepad')} className="flex-1 sm:flex-none text-xs sm:text-sm flex items-center justify-center space-x-1.5 px-2.5 py-1.5 sm:px-3 sm:py-2 bg-zinc-100 hover:bg-zinc-200 text-zinc-600 rounded-lg transition-colors shrink-0" title="Change Access Code">
+              <button
+                type="button"
+                onClick={() => openChangeCodeModal('notepad')}
+                className="flex-1 sm:flex-none text-xs sm:text-sm flex items-center justify-center space-x-1.5 px-2.5 py-1.5 sm:px-3 sm:py-2 bg-zinc-100 hover:bg-zinc-200 text-zinc-600 rounded-lg transition-colors shrink-0 cursor-pointer"
+                title="Change Secret Notepad Code"
+              >
                 <Settings size={14} /> <span>Change Code</span>
               </button>
-              <button 
+              <button
+                type="button"
                 onClick={() => setNotepadActive(false)}
-                className="flex-1 sm:flex-none text-xs sm:text-sm flex items-center justify-center font-medium text-zinc-500 hover:text-zinc-900 bg-zinc-100 hover:bg-zinc-200 px-2.5 py-1.5 sm:px-4 sm:py-2 rounded-lg transition-colors shrink-0"
+                className="flex-1 sm:flex-none text-xs sm:text-sm flex items-center justify-center font-medium text-zinc-500 hover:text-zinc-900 bg-zinc-100 hover:bg-zinc-200 px-2.5 py-1.5 sm:px-4 sm:py-2 rounded-lg transition-colors shrink-0 cursor-pointer"
               >
-                Lock <span className="hidden md:inline ml-1">(Esc)</span>
+                Back to Vault <span className="hidden md:inline ml-1">(Esc)</span>
               </button>
             </div>
           </div>
@@ -2287,13 +2651,19 @@ export default function VaultDashboard({
               <X size={20} />
             </button>
 
-            {previewReelCover.thumbnailUrl && (
+            {previewReelCover.thumbnailUrl && !failedThumbIds.has(previewReelCover.id) ? (
               <img
                 src={getDisplayThumbnailUrl(previewReelCover.thumbnailUrl) || previewReelCover.thumbnailUrl}
-                alt={previewReelCover.title}
+                alt=""
                 referrerPolicy="no-referrer"
+                onError={() => markThumbFailed(previewReelCover.id)}
                 className="max-h-[72vh] max-w-full w-auto object-contain rounded-2xl shadow-2xl border border-white/10 bg-zinc-950"
               />
+            ) : (
+              <div className="w-64 aspect-[3/4] rounded-2xl bg-zinc-900 border border-white/10 flex flex-col items-center justify-center text-zinc-400">
+                <Film size={36} />
+                <span className="mt-2 text-xs font-medium">No Cover</span>
+              </div>
             )}
 
             <div className="w-full max-w-lg text-center space-y-3">
@@ -2368,17 +2738,20 @@ export default function VaultDashboard({
 
                   {/* Clickable Image */}
                   <a href={item.url} onClick={item.isLocal && item.platform !== 'image' && item.platform !== 'pdf' ? (e) => handleDownload(e, item.url, item.title) : undefined} target={item.isLocal && item.platform !== 'image' && item.platform !== 'pdf' ? undefined : "_blank"} rel="noopener noreferrer" className={`block relative w-full shrink-0 overflow-hidden rounded-t-2xl bg-zinc-200 group/img ${item.platform === 'instagram' ? 'aspect-[3/4]' : 'aspect-video'}`} download={item.isLocal ? item.title : undefined}>
-                    {item.thumbnailUrl ? (
+                    {item.thumbnailUrl && !failedThumbIds.has(item.id) ? (
                       <img 
                         src={getDisplayThumbnailUrl(item.thumbnailUrl) || item.thumbnailUrl} 
-                        alt={item.title} 
+                        alt="" 
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
+                        onError={() => markThumbFailed(item.id)}
                         className={`w-full h-full group-hover/img:scale-105 transition-transform duration-500 ${item.thumbnailUrl.includes('s2/favicons') ? 'object-contain p-4 bg-zinc-50' : 'object-cover object-center'}`} 
                       />
                     ) : item.platform === 'instagram' ? (
-                      <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-fuchsia-600 via-pink-500 to-amber-500 text-white p-4">
-                        <Camera size={28} className="opacity-90 drop-shadow" />
-                        <span className="mt-1.5 text-[10px] font-bold uppercase tracking-widest opacity-90">REEL</span>
+                      <div className="w-full h-full flex flex-col items-center justify-center bg-zinc-100 text-zinc-400 p-4">
+                        <Film size={28} className="text-zinc-400" />
+                        <span className="mt-1.5 text-[11px] font-medium text-zinc-500">No Cover</span>
                       </div>
                     ) : (
                       <div className="w-full h-full flex flex-col items-center justify-center bg-zinc-100 text-zinc-300">
@@ -2391,7 +2764,7 @@ export default function VaultDashboard({
                       </div>
                     )}
                     <div className="absolute inset-0 bg-black/0 group-hover/img:bg-black/5 transition-colors"></div>
-                    {item.thumbnailUrl && !item.thumbnailUrl.includes('s2/favicons') && (
+                    {item.thumbnailUrl && !failedThumbIds.has(item.id) && !item.thumbnailUrl.includes('s2/favicons') && (
                       <button
                         type="button"
                         onClick={(e) => {
@@ -2494,6 +2867,25 @@ export default function VaultDashboard({
             </div>
           </div>
         </div>
+      )}
+
+      {(isSecretCodeModalOpen || changeCodeVaultType) && (
+        <SecretCodeModals
+          isSecretCodeModalOpen={isSecretCodeModalOpen}
+          onCloseSecretCodeModal={() => setIsSecretCodeModalOpen(false)}
+          changeCodeVaultType={changeCodeVaultType}
+          onCloseChangeCodeModal={() => setChangeCodeVaultType(null)}
+          hasFolderCode={hasFolderCode}
+          hasNotepadCode={hasNotepadCode}
+          folderCodeForm={folderCodeForm}
+          setFolderCodeForm={setFolderCodeForm}
+          notepadCodeForm={notepadCodeForm}
+          setNotepadCodeForm={setNotepadCodeForm}
+          folderCodeFeedback={folderCodeFeedback}
+          notepadCodeFeedback={notepadCodeFeedback}
+          savingCodeType={savingCodeType}
+          onSaveVaultCode={handleSaveVaultCode}
+        />
       )}
     </div>
   );

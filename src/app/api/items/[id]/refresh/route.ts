@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import { prisma } from '@/lib/prisma';
-import { isGenericInstagramTitle, scrapeInstagramMetadata } from '@/lib/instagram';
+import { isGenericInstagramTitle, persistInstagramThumbnailToSupabase, scrapeInstagramMetadata } from '@/lib/instagram';
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -30,7 +30,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       updateData.title = igData.title;
     }
     if (igData.thumbnailUrl) {
-      updateData.thumbnailUrl = igData.thumbnailUrl;
+      const permanentUrl = await persistInstagramThumbnailToSupabase({
+        imageUrl: igData.thumbnailUrl,
+        userId,
+        itemId: existingItem.id,
+      });
+      if (permanentUrl) {
+        updateData.thumbnailUrl = permanentUrl;
+      }
     }
 
     if (Object.keys(updateData).length === 0) {

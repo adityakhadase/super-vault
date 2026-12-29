@@ -19,6 +19,7 @@ model Category {
   @@unique([userId, name])
   @@unique([userId, slug])
   @@index([userId])
+  @@index([userId, orderIndex])
 }
 
 model Item {
@@ -38,6 +39,8 @@ model Item {
   createdAt    DateTime @default(now())
 
   @@index([userId])
+  @@index([categoryId])
+  @@index([userId, createdAt])
 }
 
 model SecretNote {
@@ -49,6 +52,7 @@ model SecretNote {
   updatedAt DateTime @updatedAt
 
   @@index([userId])
+  @@index([userId, updatedAt])
 }
 
 model Credential {
@@ -61,6 +65,7 @@ model Credential {
   updatedAt DateTime @updatedAt
 
   @@index([userId])
+  @@index([userId, createdAt])
 }
 
 model Contact {
@@ -74,6 +79,7 @@ model Contact {
   updatedAt DateTime @updatedAt
 
   @@index([userId])
+  @@index([userId, createdAt])
 }
 
 model SecretMedia {
@@ -85,6 +91,7 @@ model SecretMedia {
   createdAt DateTime @default(now())
 
   @@index([userId])
+  @@index([userId, createdAt])
 }
 
 model VaultConfig {
@@ -94,4 +101,12 @@ model VaultConfig {
   secretNotepadCode  String  @default("345")
 
   @@index([userId])
+}
+
+model UserSettings {
+  id                    String   @id @default(uuid())
+  userId                String   @unique
+  secretFolderCodeHash  String?
+  secretNotepadCodeHash String?
+  updatedAt             DateTime @updatedAt
 }

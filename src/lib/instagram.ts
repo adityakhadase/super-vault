@@ -1,4 +1,5 @@
 import * as cheerio from 'cheerio';
+import { createClient } from '@supabase/supabase-js';
 
 export const isGenericInstagramAsset = (imgUrl?: string | null): boolean => {
   if (!imgUrl) return true;
@@ -165,4 +166,77 @@ export async function scrapeInstagramMetadata(url: string): Promise<{
     title: !isGenericInstagramTitle(title) ? title : 'Instagram Reel',
     thumbnailUrl,
   };
+}
+
+export async function persistInstagramThumbnailToSupabase({
+  imageUrl,
+  userId,
+  itemId,
+}: {
+  imageUrl?: string | null;
+  userId: string;
+  itemId: string;
+}): Promise<string | null> {
+  if (!imageUrl) return null;
+
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+
+  if (!supabaseUrl || !serviceRoleKey) {
+    console.error(
+      '[Instagram Cover] Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY; cannot persist cover for item:',
+      itemId
+    );
+    return null;
+  }
+
+  try {
+    const imgRes = await fetch(imageUrl, {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        Accept: 'image/*',
+      },
+      referrerPolicy: 'no-referrer',
+    });
+
+    if (!imgRes.ok) {
+      console.error(
+        `[Instagram Cover] Failed to download cover image (${imgRes.status} ${imgRes.statusText}) for item ${itemId}:`,
+        imageUrl
+      );
+      return null;
+    }
+
+    const arrayBuf = await imgRes.arrayBuffer();
+    const buffer = Buffer.from(arrayBuf);
+    if (buffer.length === 0) {
+      console.error(`[Instagram Cover] Downloaded empty image buffer for item ${itemId}:`, imageUrl);
+      return null;
+    }
+
+    const adminClient = createClient(supabaseUrl, serviceRoleKey);
+    const storagePath = `thumbnails/${userId}/${itemId}.jpg`;
+
+    const { error: uploadError } = await adminClient.storage
+      .from('vault-public')
+      .upload(storagePath, buffer, {
+        contentType: 'image/jpeg',
+        upsert: true,
+      });
+
+    if (uploadError) {
+      console.error(`[Instagram Cover] Supabase upload failed for item ${itemId} (${storagePath}):`, uploadError);
+      return null;
+    }
+
+    const { data: publicUrlData } = adminClient.storage
+      .from('vault-public')
+      .getPublicUrl(storagePath);
+
+    return publicUrlData.publicUrl;
+  } catch (err) {
+    console.error(`[Instagram Cover] Unexpected error persisting cover for item ${itemId}:`, err);
+    return null;
+  }
 }

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import { prisma } from '@/lib/prisma';
 import * as cheerio from 'cheerio';
-import { scrapeInstagramMetadata } from '@/lib/instagram';
+import { persistInstagramThumbnailToSupabase, scrapeInstagramMetadata } from '@/lib/instagram';
 
 export async function POST(request: Request) {
   try {
@@ -122,17 +122,32 @@ export async function POST(request: Request) {
       }
     });
 
-    const item = await prisma.item.create({
+    let item = await prisma.item.create({
       data: {
         userId,
         url,
         title: title || 'Untitled',
-        thumbnailUrl,
+        thumbnailUrl: platform === 'instagram' ? null : thumbnailUrl,
         platform,
         categoryId: category.id,
       },
       include: { category: true }
     });
+
+    if (platform === 'instagram' && thumbnailUrl) {
+      const permanentUrl = await persistInstagramThumbnailToSupabase({
+        imageUrl: thumbnailUrl,
+        userId,
+        itemId: item.id,
+      });
+      if (permanentUrl) {
+        item = await prisma.item.update({
+          where: { id: item.id },
+          data: { thumbnailUrl: permanentUrl },
+          include: { category: true },
+        });
+      }
+    }
 
     return NextResponse.json(item, {
       headers: {

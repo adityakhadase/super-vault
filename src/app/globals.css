@@ -12,10 +12,153 @@
   --font-mono: var(--font-quicksand), sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+html[data-theme="dark"] {
+  --background: #0F1014;
+  --foreground: #F4F4F5;
+}
+
+.sv-dash {
+  --d-bg: #f9f9fb;
+  --d-card: #ffffff;
+  --d-card-inner: #fafafa;
+  --d-surface: #f4f4f5;
+  --d-border: #e5e7eb;
+  --d-heading: #18181b;
+  --d-text: #3f3f46;
+  --d-muted: #71717a;
+  --fg: #18181b;
+  --card: rgba(255, 255, 255, 0.88);
+  --line: #d4d4d8;
+}
+
+html[data-theme="dark"] .sv-dash {
+  --d-bg: #0F1014;
+  --d-card: #18191F;
+  --d-card-inner: #1F2028;
+  --d-surface: #22232B;
+  --d-border: #2A2B33;
+  --d-heading: #F4F4F5;
+  --d-text: #E4E4E7;
+  --d-muted: #A1A1AA;
+  --fg: #F4F4F5;
+  --card: rgba(24, 25, 31, 0.88);
+  --line: #2A2B33;
+  background-color: var(--d-bg) !important;
+  color: var(--d-text) !important;
+}
+
+html[data-theme="dark"] .sv-dash .bg-\[\#f9f9fb\] {
+  background-color: var(--d-bg) !important;
+}
+
+html[data-theme="dark"] .sv-dash .bg-white,
+html[data-theme="dark"] .sv-dash .bg-white\/95,
+html[data-theme="dark"] .sv-dash .bg-white\/90,
+html[data-theme="dark"] .sv-dash .bg-white\/80 {
+  background-color: var(--d-card) !important;
+}
+
+html[data-theme="dark"] .sv-dash .bg-zinc-50,
+html[data-theme="dark"] .sv-dash .bg-zinc-50\/50,
+html[data-theme="dark"] .sv-dash .bg-zinc-50\/30 {
+  background-color: var(--d-card-inner) !important;
+}
+
+html[data-theme="dark"] .sv-dash .bg-zinc-100,
+html[data-theme="dark"] .sv-dash .bg-zinc-200 {
+  background-color: var(--d-surface) !important;
+}
+
+html[data-theme="dark"] .sv-dash .bg-zinc-900,
+html[data-theme="dark"] .sv-dash .bg-zinc-800 {
+  background-color: #272932 !important;
+  border-color: var(--d-border) !important;
+}
+
+html[data-theme="dark"] .sv-dash .hover\:bg-zinc-800:hover,
+html[data-theme="dark"] .sv-dash .hover\:bg-zinc-700:hover {
+  background-color: #323440 !important;
+}
+
+html[data-theme="dark"] .sv-dash .hover\:bg-zinc-50:hover,
+html[data-theme="dark"] .sv-dash .hover\:bg-zinc-50\/50:hover,
+html[data-theme="dark"] .sv-dash .hover\:bg-zinc-100:hover,
+html[data-theme="dark"] .sv-dash .hover\:bg-zinc-200:hover {
+  background-color: var(--d-surface) !important;
+}
+
+html[data-theme="dark"] .sv-dash .border-stone-200,
+html[data-theme="dark"] .sv-dash .border-stone-100,
+html[data-theme="dark"] .sv-dash .border-stone-100\/50,
+html[data-theme="dark"] .sv-dash .border-\[\#E5E7EB\],
+html[data-theme="dark"] .sv-dash .border-zinc-200,
+html[data-theme="dark"] .sv-dash .border-zinc-300 {
+  border-color: var(--d-border) !important;
+}
+
+html[data-theme="dark"] .sv-dash .text-zinc-900,
+html[data-theme="dark"] .sv-dash .text-zinc-800 {
+  color: var(--d-heading) !important;
+}
+
+html[data-theme="dark"] .sv-dash .text-zinc-700,
+html[data-theme="dark"] .sv-dash .text-zinc-600 {
+  color: var(--d-text) !important;
+}
+
+html[data-theme="dark"] .sv-dash .text-zinc-500,
+html[data-theme="dark"] .sv-dash .text-zinc-400,
+html[data-theme="dark"] .sv-dash .text-zinc-300 {
+  color: var(--d-muted) !important;
+}
+
+html[data-theme="dark"] .sv-dash .hover\:text-zinc-900:hover,
+html[data-theme="dark"] .sv-dash .hover\:text-zinc-800:hover,
+html[data-theme="dark"] .sv-dash .hover\:text-zinc-700:hover,
+html[data-theme="dark"] .sv-dash .hover\:text-black:hover {
+  color: var(--d-heading) !important;
+}
+
+html[data-theme="dark"] .sv-dash input::placeholder,
+html[data-theme="dark"] .sv-dash textarea::placeholder {
+  color: var(--d-muted) !important;
+}
+
+html[data-theme="dark"] .sv-dash .sv-save-btn-empty {
+  background-color: #22232B !important;
+  color: #71717A !important;
+}
+
+html[data-theme="dark"] .custom-scrollbar::-webkit-scrollbar-thumb {
+  background-color: #2A2B33;
+}
+html[data-theme="dark"] .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: #3A3C48;
+}
+
+@keyframes svShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.sv-shimmer {
+  background: linear-gradient(90deg, #eceef1 25%, #f7f8fa 50%, #eceef1 75%);
+  background-size: 200% 100%;
+  animation: svShimmer 1.6s ease-in-out infinite;
+}
+
+html[data-theme="dark"] .sv-shimmer {
+  background: linear-gradient(90deg, #20222a 25%, #2a2c36 50%, #20222a 75%);
+  background-size: 200% 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sv-shimmer {
+    animation: none !important;
   }
 }
 

@@ -4,8 +4,8 @@ import { AuthShell, clerkAppearance } from "@/components/vault/auth-shell";
 
 export default function Page() {
   return (
-    <AuthShell>
-      <Suspense fallback={<div className="text-sm text-[#71717A]">Loading sign up...</div>}>
+    <AuthShell heading="Create your vault.">
+      <Suspense fallback={<div className="text-sm text-[var(--muted)]">Loading sign up...</div>}>
         <SignUp appearance={clerkAppearance} />
       </Suspense>
     </AuthShell>
