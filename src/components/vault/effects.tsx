@@ -1,6 +1,34 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useAuth, UserButton } from "@clerk/nextjs";
 import { Moon, Sun } from "lucide-react";
+
+export function NavbarAuthActions({ buttonClassName }: { buttonClassName: string }) {
+  const { isSignedIn, isLoaded } = useAuth();
+
+  if (isLoaded && isSignedIn) {
+    return (
+      <>
+        <Link href="/dashboard" className={`${buttonClassName} whitespace-nowrap`}>
+          Go to Vault
+        </Link>
+        <UserButton />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <Link href="/sign-in" className="whitespace-nowrap px-2">
+        Sign in
+      </Link>
+      <Link href="/sign-up" className={`${buttonClassName} whitespace-nowrap`}>
+        Get Started
+      </Link>
+    </>
+  );
+}
 
 export function RisingText({ text, start = 0 }: { text: string; start?: number }) {
   let n = start;

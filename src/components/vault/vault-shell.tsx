@@ -1,7 +1,6 @@
 import Link from "next/link";
-import { SignedIn, SignedOut, UserButton } from "@clerk/nextjs";
 import { ShieldCheck } from "lucide-react";
-import { CursorChain, ThemeToggle } from "./effects";
+import { CursorChain, NavbarAuthActions, ThemeToggle } from "./effects";
 
 export const VAULT_THEME_CSS = `
 html{scroll-behavior:smooth}
@@ -91,22 +90,7 @@ export function VaultNavbar({
               Back to home
             </Link>
           ) : (
-            <>
-              <SignedOut>
-                <Link href="/sign-in" className="whitespace-nowrap px-2">
-                  Sign in
-                </Link>
-                <Link href="/sign-up" className={`${darkPillButton} whitespace-nowrap`}>
-                  Get Started
-                </Link>
-              </SignedOut>
-              <SignedIn>
-                <Link href="/dashboard" className={`${darkPillButton} whitespace-nowrap`}>
-                  Go to Vault
-                </Link>
-                <UserButton />
-              </SignedIn>
-            </>
+            <NavbarAuthActions buttonClassName={darkPillButton} />
           )}
         </div>
       </nav>
